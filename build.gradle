@@ -1,0 +1,193 @@
+plugins {
+    id 'java'
+    id 'signing'
+    id 'maven-publish'
+    id("com.gradleup.shadow") version "9.6.1"
+    id 'jacoco'
+    id 'jacoco-report-aggregation'
+
+    id "tech.medivh.plugin.publisher" version "1.2.3" apply false
+}
+
+group = 'enterprises.iwakura'
+version = '1.0.0'
+
+subprojects {
+
+    group = rootProject.group
+    version = rootProject.version
+
+    apply plugin: 'java'
+    apply plugin: 'java-library'
+    apply plugin: 'signing'
+    apply plugin: 'maven-publish'
+    apply plugin: "com.gradleup.shadow"
+    apply plugin: 'jacoco'
+    apply plugin: 'jacoco-report-aggregation'
+    apply plugin: "tech.medivh.plugin.publisher"
+
+    def publishedModules = ['mitya-core', 'mitya-gson', 'mitya-sigewine', 'mitya-snakeyaml']
+    if (publishedModules.contains(project.name)) {
+        apply plugin: "tech.medivh.plugin.publisher"
+
+        task publishCloseAndRelease() {
+            dependsOn 'cleanBuildMedivhMavenRepo'
+            dependsOn 'uploadToSonatype'
+            dependsOn 'publishDeployment'
+        }
+    }
+
+    repositories {
+        mavenCentral()
+        gradlePluginPortal()
+    }
+
+    dependencies {
+
+        // Lombok
+        compileOnly 'org.projectlombok:lombok:1.18.38'
+        annotationProcessor 'org.projectlombok:lombok:1.18.38'
+        testCompileOnly 'org.projectlombok:lombok:1.18.38'
+        testAnnotationProcessor 'org.projectlombok:lombok:1.18.38'
+
+        testImplementation platform('org.junit:junit-bom:5.10.0')
+        testImplementation 'org.junit.jupiter:junit-jupiter'
+
+        testImplementation 'org.slf4j:slf4j-api:2.0.17'
+        testImplementation 'org.apache.logging.log4j:log4j-slf4j2-impl:2.23.1'
+        testImplementation 'org.apache.logging.log4j:log4j-core:2.23.1'
+    }
+
+    test {
+        useJUnitPlatform()
+        finalizedBy jacocoTestReport
+    }
+
+    jacocoTestReport {
+        reports {
+            csv.required.set(true)
+        }
+    }
+
+    // UTF-8
+    tasks.withType(JavaCompile) {
+        options.encoding = 'UTF-8'
+    }
+
+    shadowJar {
+        destinationDirectory = file("../../build/libs")
+    }
+
+    jar {
+        destinationDirectory = file("../../build/libs")
+    }
+
+    task javadocJar(type: Jar) {
+        from javadoc
+        archiveClassifier.set('javadoc')
+        destinationDirectory = file("../../build/libs")
+    }
+
+    task sourcesJar(type: Jar) {
+        from sourceSets.main.allSource
+        archiveClassifier.set('sources')
+        destinationDirectory = file("../../build/libs")
+    }
+
+    signing {
+        if (System.getenv("GPG_PRIVATE_KEY")) {
+            useInMemoryPgpKeys(
+                    System.getenv("GPG_KEY_ID"),
+                    System.getenv("GPG_PRIVATE_KEY"),
+                    System.getenv("GPG_PASSWORD")
+            )
+        }
+    }
+
+    java {
+        withJavadocJar()
+        withSourcesJar()
+    }
+
+    tasks.withType(JavaCompile) {
+        options.release = 8
+    }
+}
+
+repositories {
+    mavenCentral()
+}
+
+dependencies {
+    testImplementation project(":modules:mitya-core")
+    testImplementation project(":modules:mitya-gson")
+    testImplementation project(":modules:mitya-sigewine")
+    testImplementation project(":modules:mitya-snakeyaml")
+
+    // Gson
+    testImplementation 'com.google.code.gson:gson:2.15.0'
+
+    // Yaml
+    testImplementation 'org.yaml:snakeyaml:2.4'
+
+    // Lombok
+    testCompileOnly 'org.projectlombok:lombok:1.18.+'
+    testAnnotationProcessor 'org.projectlombok:lombok:1.18.+'
+
+    testImplementation platform('org.junit:junit-bom:5.10.0')
+    testImplementation 'org.junit.jupiter:junit-jupiter'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+
+    testImplementation 'org.slf4j:slf4j-api:2.0.17'
+    testImplementation 'org.apache.logging.log4j:log4j-slf4j2-impl:2.23.1'
+    testImplementation 'org.apache.logging.log4j:log4j-core:2.23.1'
+}
+
+test {
+    useJUnitPlatform()
+    finalizedBy jacocoTestReport
+}
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_21
+    targetCompatibility = JavaVersion.VERSION_21
+}
+
+tasks.withType(JavaCompile) {
+    options.release = 21
+}
+
+jacocoTestReport {
+    dependsOn = subprojects.test
+
+    additionalSourceDirs.from = subprojects.sourceSets.main.allSource.srcDirs
+    sourceDirectories.from = subprojects.sourceSets.main.allSource.srcDirs
+    classDirectories.from = subprojects.sourceSets.main.output
+
+    executionData fileTree(project.rootDir.absolutePath).include("**/build/jacoco/*.exec")
+
+    reports {
+        html.required = true
+        xml.required = true
+        csv.required = true
+    }
+}
+
+shadowJar {
+    archiveBaseName.set('mitya')
+    archiveVersion.set(version)
+    archiveClassifier.set('all')
+    destinationDirectory = file("$buildDir/libs")
+
+    // Include all subprojects
+    subprojects.each { subproject ->
+        from(subproject.sourceSets.main.output)
+        dependsOn(subproject.tasks.matching { it.name == 'shadowJar' })
+        from(subproject.tasks.matching { it.name == 'shadowJar' }.collect { it.archiveFile.get().asFile })
+    }
+}
+
+tasks.test {
+    systemProperty("mitya.some.testing.value", "test")
+
+}

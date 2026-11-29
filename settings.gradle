@@ -1,0 +1,6 @@
+rootProject.name = 'mitya'
+include 'modules:mitya-core'
+include 'modules:mitya-gson'
+include 'modules:mitya-snakeyaml'
+include 'modules:mitya-celestia'
+include 'modules:mitya-sigewine'
