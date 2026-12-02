@@ -1,10 +1,19 @@
 package enterprises.iwakura.mitya;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -12,11 +21,16 @@ import org.junit.jupiter.api.io.TempDir;
 import com.google.gson.JsonObject;
 
 import enterprises.iwakura.mitya.MityaTest.SomeObject.Some.Testing;
+import enterprises.iwakura.mitya.data.DataHolder;
+import enterprises.iwakura.mitya.data.ListValue;
+import enterprises.iwakura.mitya.data.ObjectValue;
+import enterprises.iwakura.mitya.data.Value;
 import enterprises.iwakura.mitya.gson.GsonClassSerializer;
 import enterprises.iwakura.mitya.gson.JsonObjectSerializer;
 import enterprises.iwakura.mitya.impl.EnvironmentLayer;
 import enterprises.iwakura.mitya.impl.ResourcesLayer;
 import enterprises.iwakura.mitya.impl.FileLayer;
+import enterprises.iwakura.mitya.impl.SimpleStringMapLayer;
 import enterprises.iwakura.mitya.impl.SystemPropertiesLayer;
 import lombok.Data;
 import lombok.SneakyThrows;
@@ -170,5 +184,80 @@ public class MityaTest {
                 private String value;
             }
         }
+    }
+
+    private static DataHolder load(Map<String, String> map) throws Exception {
+        return load("test", map);
+    }
+
+    private static DataHolder load(String packageId, Map<String, String> map) throws Exception {
+        SimpleStringMapLayer layer = new SimpleStringMapLayer(map);
+        new Package(packageId, List.of(layer), List.of());
+        layer.load();
+        return layer.getDataHoldersByClassifiers(Collections.<String>emptyList()).get(null);
+    }
+
+    private static DataHolder object(DataHolder parent, String key) {
+        Value<?> value = parent.get(key);
+        assertInstanceOf(ObjectValue.class, value, "expected object under " + key);
+        return ((ObjectValue) value).getValue();
+    }
+
+    @Test
+    public void siblingFieldsUnderSameParentAreMerged() throws Exception {
+        Map<String, String> map = new HashMap<>();
+        map.put("shardManager_light", "true");
+        map.put("shardManager_totalShards", "4");
+        map.put("shardManager_nested_a", "1");
+        map.put("shardManager_nested_b", "2");
+        map.put("top", "value");
+
+        DataHolder root = load(map);
+        DataHolder shardManager = object(root, "shardManager");
+
+        assertEquals(true, shardManager.get("light").getValue());
+        assertEquals(new BigDecimal("4"), shardManager.get("totalShards").getValue());
+
+        DataHolder nested = object(shardManager, "nested");
+        assertEquals(new BigDecimal("1"), nested.get("a").getValue());
+        assertEquals(new BigDecimal("2"), nested.get("b").getValue());
+
+        assertEquals("value", root.get("top").getValue());
+    }
+
+    @Test
+    public void packagePrefixedKeysOnlyGoToTheirPackage() throws Exception {
+        Map<String, String> map = new HashMap<>();
+        map.put("discord__token", "\"discord-token\"");
+        map.put("some_api__token", "\"api-token\"");
+        map.put("discordbot__token", "\"other\"");
+        map.put("discord__shardManager_light", "true");
+        map.put("global", "1");
+
+        DataHolder discord = load("discord", map);
+        assertEquals("discord-token", discord.get("token").getValue());
+        assertEquals(true, object(discord, "shardManager").get("light").getValue());
+        assertEquals(new BigDecimal("1"), discord.get("global").getValue());
+        assertFalse(discord.has("discordbot"));
+        assertFalse(discord.has("some"));
+
+        DataHolder someApi = load("some_api", map);
+        assertEquals("api-token", someApi.get("token").getValue());
+        assertFalse(someApi.has("shardManager"));
+        assertEquals(new BigDecimal("1"), someApi.get("global").getValue());
+    }
+
+    @Test
+    public void emptyBracketsGiveEmptyList() throws Exception {
+        Map<String, String> map = new HashMap<>();
+        map.put("empty", "[]");
+        map.put("blank", "[  ]");
+        map.put("filled", "[1, \"a\"]");
+
+        DataHolder root = load(map);
+
+        assertTrue(((ListValue) root.get("empty")).getValue().isEmpty());
+        assertTrue(((ListValue) root.get("blank")).getValue().isEmpty());
+        assertEquals(2, ((ListValue) root.get("filled")).getValue().size());
     }
 }

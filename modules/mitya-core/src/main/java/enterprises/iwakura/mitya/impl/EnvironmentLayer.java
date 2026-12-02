@@ -11,7 +11,7 @@ public class EnvironmentLayer extends SimpleStringMapLayer {
         super(System.getenv().entrySet().stream()
             .filter(e -> e.getKey().startsWith(ENVIRONMENTAL_VARIABLE_NAME_PREFIX))
             .collect(Collectors.toMap(
-                e -> e.getKey().replace(ENVIRONMENTAL_VARIABLE_NAME_PREFIX, ""),
+                e -> e.getKey().substring(ENVIRONMENTAL_VARIABLE_NAME_PREFIX.length()),
                 Entry::getValue
             )));
     }

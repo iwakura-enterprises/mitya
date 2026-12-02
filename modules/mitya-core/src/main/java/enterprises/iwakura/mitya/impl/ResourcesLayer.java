@@ -29,7 +29,7 @@ public class ResourcesLayer extends FileLayer {
 
     protected static Path initFileSystem(String resourcesPathPattern, ClassLoader classLoader) {
         String filePattern = readFilePattern(resourcesPathPattern);
-        String path = resourcesPathPattern.replace(filePattern, "");
+        String path = resourcesPathPattern.substring(0, resourcesPathPattern.length() - filePattern.length());
         path = path.startsWith("/") ? path.substring(1) : path;
         if (path.equals(".")) {
             path = "";

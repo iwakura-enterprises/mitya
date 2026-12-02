@@ -23,38 +23,57 @@ public class SimpleStringMapLayer extends Layer {
     @Override
     protected void loadInto(Map<String, DataHolder> dataHolders) throws IOException {
         DataHolder dataHolder = new DataHolder();
+        String packagePrefix = pckg.getId() + "__";
 
         map.forEach((key, value) -> {
-            // e.g. TEST, TEST_OBJECT_NAME_OKAY
-            String[] attributeNames = key.split("_");
+            // e.g. TEST, TEST_OBJECT_NAME_OKAY, module__test -> module package only
+            String processedKey = key;
+            if (key.contains("__")) {
+                if (!key.startsWith(packagePrefix)) {
+                    // Ignore keys with __ that don't start with the package's ID
+                    return;
+                }
+
+                processedKey = key.substring(packagePrefix.length());
+            }
+
+            String[] attributeNames = processedKey.split("_");
 
             if (attributeNames.length == 1) {
                 // simple level 0 value
                 dataHolder.put(attributeNames[0], guessValue(value));
             } else {
-                // Nested object
-                ObjectValue objectValue = new ObjectValue();
-
-                // Create nested object values
-                ObjectValue currentValue = objectValue;
-                for (int x = 1; x < attributeNames.length; x++) {
-                    if (x + 1 == attributeNames.length) {
-                        // last value, guess it
-                        currentValue.setValue(new DataHolder(attributeNames[x], guessValue(value)));
-                    } else {
-                        ObjectValue nestedObjectValue = new ObjectValue();
-                        currentValue.setValue(new DataHolder(attributeNames[x], nestedObjectValue));
-                        currentValue = nestedObjectValue;
-                    }
+                // Nested object: walk down the path, reusing objects created by earlier keys
+                // so that e.g. A_B and A_C both end up under the same A object
+                DataHolder currentHolder = dataHolder;
+                for (int x = 0; x < attributeNames.length - 1; x++) {
+                    currentHolder = getOrCreateNestedHolder(currentHolder, attributeNames[x]);
                 }
 
-                // Use the first attribute for the root key for the nested object
-                dataHolder.put(attributeNames[0], objectValue);
+                currentHolder.put(attributeNames[attributeNames.length - 1], guessValue(value));
             }
         });
 
         // Always use null default classifier
         dataHolders.put(null, dataHolder);
+    }
+
+    private static DataHolder getOrCreateNestedHolder(DataHolder parent, String key) {
+        Value<?> existing = parent.get(key);
+        ObjectValue objectValue;
+
+        if (existing instanceof ObjectValue) {
+            objectValue = (ObjectValue) existing;
+        } else {
+            objectValue = new ObjectValue();
+            parent.put(key, objectValue);
+        }
+
+        if (objectValue.getValue() == null) {
+            objectValue.setValue(new DataHolder());
+        }
+
+        return objectValue.getValue();
     }
 
     protected Value<?> guessValue(String value) {
@@ -70,6 +89,10 @@ public class SimpleStringMapLayer extends Layer {
             ListValue listValue = new ListValue(new ArrayList<>());
 
             String rawArray = value.substring(1, value.length() - 1);
+            if (rawArray.trim().isEmpty()) {
+                return listValue;
+            }
+
             String[] arrayValues = rawArray.split(",");
             for (String arrayValue : arrayValues) {
                 listValue.getValue().add(guessValue(arrayValue.trim()));
